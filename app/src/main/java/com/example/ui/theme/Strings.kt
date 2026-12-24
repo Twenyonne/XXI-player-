@@ -200,7 +200,14 @@ data class AppStrings(
     val filePlayCountLabel: String,
     val fileNameLabel: String,
     val fileLocationLabel: String,
-    val fastScrollerDesc: String
+    val fastScrollerDesc: String,
+    val pullToRefreshIdle: String,
+    val pullToRefreshRelease: String,
+    val pullToRefreshScanning: String,
+    val pullToRefreshUpToDate: String,
+    val pullToRefreshAdded: (Int) -> String,
+    val pullToRefreshRemoved: (Int) -> String,
+    val pullToRefreshError: String
 )
 
 val FaStrings = AppStrings(
@@ -399,7 +406,14 @@ val FaStrings = AppStrings(
     filePlayCountLabel = "تعداد پخش",
     fileNameLabel = "نام فایل",
     fileLocationLabel = "مسیر ذخیره‌سازی",
-    fastScrollerDesc = "اسکرول سریع فهرست آهنگ‌ها"
+    fastScrollerDesc = "اسکرول سریع فهرست آهنگ‌ها",
+    pullToRefreshIdle = "بکشید برای تازه‌سازی",
+    pullToRefreshRelease = "رها کنید تا اسکن شود",
+    pullToRefreshScanning = "در حال جست‌وجوی آهنگ‌های جدید…",
+    pullToRefreshUpToDate = "لیست به‌روز است",
+    pullToRefreshAdded = { "$it آهنگ جدید اضافه شد" },
+    pullToRefreshRemoved = { "$it آهنگ حذف‌شده پاک شد" },
+    pullToRefreshError = "خطا در بررسی آهنگ‌ها"
 )
 
 val EnStrings = AppStrings(
@@ -598,7 +612,14 @@ val EnStrings = AppStrings(
     filePlayCountLabel = "Play Count",
     fileNameLabel = "File Name",
     fileLocationLabel = "Location",
-    fastScrollerDesc = "Fast scroll track list"
+    fastScrollerDesc = "Fast scroll track list",
+    pullToRefreshIdle = "Pull to refresh",
+    pullToRefreshRelease = "Release to scan",
+    pullToRefreshScanning = "Scanning for new songs…",
+    pullToRefreshUpToDate = "Library is up to date",
+    pullToRefreshAdded = { if (it == 1) "1 new song added" else "$it new songs added" },
+    pullToRefreshRemoved = { if (it == 1) "1 removed song cleaned" else "$it removed songs cleaned" },
+    pullToRefreshError = "Couldn't refresh library"
 )
 
 val LocalStrings = staticCompositionLocalOf { EnStrings }

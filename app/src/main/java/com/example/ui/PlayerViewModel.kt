@@ -29,6 +29,7 @@ import com.example.data.model.RepeatMode
 import com.example.data.model.SortMode
 import com.example.data.model.TrackEntity
 import com.example.data.repository.MusicRepository
+import com.example.ui.components.PullRefreshState
 import com.example.ui.theme.resolveIsPersian
 import com.example.widget.ToMusicWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
@@ -170,6 +171,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _jumpSignal = MutableStateFlow(0)
     private val _isMobileSheetOpen = MutableStateFlow(false)
     private val _statusNotice = MutableStateFlow<String?>(null)
+    private val _pullRefreshState = MutableStateFlow<PullRefreshState>(PullRefreshState.Idle)
+    val pullRefreshState: StateFlow<PullRefreshState> = _pullRefreshState.asStateFlow()
+    private var pullRefreshJob: Job? = null
 
     private val _modalTrackId = MutableStateFlow<String?>(null)
     private val _showLyricsModal = MutableStateFlow(false)
@@ -326,20 +330,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         uiMetaFlow
     ) { tracks, playback, filter, meta ->
         val isFa = resolveIsPersian(meta.appLanguage)
+        val normalizedQuery = filter.searchQuery.trim().lowercase()
+        val searchedTracks = if (normalizedQuery.isEmpty()) {
+            tracks
+        } else {
+            tracks.filter { track ->
+                track.title.lowercase().contains(normalizedQuery) ||
+                    track.artist.lowercase().contains(normalizedQuery) ||
+                    track.album.lowercase().contains(normalizedQuery)
+            }
+        }
         val byTab = LibraryTab.entries.associateWith { tab ->
             filterAndSortTracks(
-                tracks = tracks,
+                tracks = searchedTracks,
                 libraryTab = tab,
                 selectedAlbum = filter.selectedAlbum,
                 selectedArtist = filter.selectedArtist,
-                searchQuery = filter.searchQuery,
+                searchQuery = "",
                 sortMode = filter.sortMode,
                 isFa = isFa
             )
         }
         val filtered = byTab[filter.libraryTab].orEmpty()
-        val albums = buildAlbumGroups(tracks, filter.searchQuery, isFa)
-        val artists = buildArtistGroups(tracks, filter.searchQuery, isFa)
+        val albums = buildAlbumGroups(tracks, normalizedQuery, isFa)
+        val artists = buildArtistGroups(tracks, normalizedQuery, isFa)
 
         val activeTrack = tracks.firstOrNull { it.id == playback.activeTrackId }
         val modalTrack = tracks.firstOrNull { it.id == meta.modalTrackId } ?: activeTrack
@@ -638,6 +652,61 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 delay(1200L)
             }
             syncInternal(quiet = quiet, resetIgnored = resetIgnored)
+        }
+    }
+
+    fun pullToRefreshLibrary() {
+        if (_pullRefreshState.value is PullRefreshState.Refreshing) return
+        if (!repository.hasAudioPermission()) {
+            _hasAudioPermission.value = false
+            pullRefreshJob?.cancel()
+            pullRefreshJob = viewModelScope.launch {
+                _pullRefreshState.value = PullRefreshState.Completed(0, 0, succeeded = false)
+                delay(1100L)
+                _pullRefreshState.value = PullRefreshState.Idle
+            }
+            return
+        }
+        _hasAudioPermission.value = true
+        startMediaStoreObserver()
+        deferredSyncJob?.cancel()
+        pullRefreshJob?.cancel()
+        pullRefreshJob = viewModelScope.launch {
+            _pullRefreshState.value = PullRefreshState.Refreshing
+            _isScanningDevice.value = true
+            val startedAt = SystemClock.elapsedRealtime()
+            val completion = try {
+                repository.triggerMediaScanForCommonFolders()
+                lastMediaSyncElapsedMs = SystemClock.elapsedRealtime()
+                val isFa = isFaNow()
+                val result = repository.syncDeviceMediaStore(
+                    isFa = isFa,
+                    includeIgnoredReset = false
+                )
+                val tracksNow = uiState.value.allTracks
+                if (_activeTrackId.value == null && tracksNow.isNotEmpty()) {
+                    val first = tracksNow.first()
+                    _activeTrackId.value = first.id
+                    _playbackProgress.value = PlaybackProgress(0.0, first.durationSec)
+                }
+                PullRefreshState.Completed(
+                    addedCount = result.addedCount,
+                    removedCount = result.removedCount,
+                    succeeded = true
+                )
+            } catch (_: Throwable) {
+                PullRefreshState.Completed(addedCount = 0, removedCount = 0, succeeded = false)
+            } finally {
+                _isScanningDevice.value = false
+            }
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            if (elapsed < 650L) {
+                delay(650L - elapsed)
+            }
+            _pullRefreshState.value = completion
+            delay(1350L)
+            _pullRefreshState.value = PullRefreshState.Idle
         }
     }
 
@@ -1700,8 +1769,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         return when (sortMode) {
-            SortMode.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
-            SortMode.ARTIST_ASC -> filtered.sortedBy { it.artist.lowercase() }
+            SortMode.TITLE_ASC -> filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            SortMode.ARTIST_ASC -> filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist })
             SortMode.DURATION_DESC -> filtered.sortedByDescending { it.durationSec }
             SortMode.DATE_DESC -> filtered.sortedByDescending { it.addedAt }
         }

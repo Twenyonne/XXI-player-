@@ -168,6 +168,27 @@ fun LibraryControlsDrawer(
     val haptics = LocalAppHaptics.current
     val reduceMotion = LocalReduceMotion.current
     var showSortMenu by remember { mutableStateOf(false) }
+    var localQuery by remember { mutableStateOf(searchQuery) }
+    var lastDispatchedQuery by remember { mutableStateOf(searchQuery) }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery != lastDispatchedQuery) {
+            localQuery = searchQuery
+            lastDispatchedQuery = searchQuery
+        }
+    }
+
+    LaunchedEffect(localQuery) {
+        if (localQuery == lastDispatchedQuery) return@LaunchedEffect
+        if (localQuery.isEmpty()) {
+            lastDispatchedQuery = ""
+            onSearchChange("")
+        } else {
+            delay(160L)
+            lastDispatchedQuery = localQuery
+            onSearchChange(localQuery)
+        }
+    }
 
     val isAlbumsOverview = libraryTab == LibraryTab.ALBUMS && selectedAlbum == null
     val isArtistsOverview = libraryTab == LibraryTab.ARTISTS && selectedArtist == null
@@ -211,8 +232,8 @@ fun LibraryControlsDrawer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchChange,
+                        value = localQuery,
+                        onValueChange = { localQuery = it },
                         placeholder = {
                             Text(
                                 text = searchPlaceholder,
@@ -231,10 +252,13 @@ fun LibraryControlsDrawer(
                             )
                         },
                         trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
+                            if (localQuery.isNotEmpty()) {
                                 IconButton(
-                                    onClick = { onSearchChange("") },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = {
+                                        localQuery = ""
+                                        lastDispatchedQuery = ""
+                                        onSearchChange("")
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
@@ -631,6 +655,7 @@ fun TrackListPanel(
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 24.dp, vertical = 32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center

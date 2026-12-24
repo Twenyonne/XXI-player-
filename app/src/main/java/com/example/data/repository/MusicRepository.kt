@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -20,7 +22,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -97,6 +103,89 @@ class MusicRepository(
 
         awaitClose {
             runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    /**
+     * Triggers Android MediaScanner on recently added audio files in common public folders
+     * so freshly downloaded tracks are indexed into MediaStore immediately on pull-to-refresh.
+     */
+    suspend fun triggerMediaScanForCommonFolders(): Unit = withContext(Dispatchers.IO) {
+        if (!hasAudioPermission()) return@withContext
+        val audioExts = setOf(
+            "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "webm", "wma", "amr", "3gp", "mid"
+        )
+        val roots = buildList {
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) }
+                .getOrNull()?.let { add(it) }
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC) }
+                .getOrNull()?.let { add(it) }
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PODCASTS) }
+                .getOrNull()?.let { add(it) }
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_AUDIOBOOKS) }
+                .getOrNull()?.let { add(it) }
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_RINGTONES) }
+                .getOrNull()?.let { add(it) }
+            runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) }
+                .getOrNull()?.let { add(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_RECORDINGS) }
+                    .getOrNull()?.let { add(it) }
+            }
+        }
+
+        val candidates = mutableListOf<File>()
+        val seenPaths = mutableSetOf<String>()
+        val recentCutoffMs = System.currentTimeMillis() - (14L * 24L * 60L * 60L * 1000L)
+
+        fun collectDir(dir: File, depth: Int) {
+            if (depth > 2 || !dir.exists() || !dir.isDirectory) return
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+            for (child in children) {
+                if (child.isDirectory) {
+                    val name = child.name
+                    if (!name.startsWith(".") && depth < 2) {
+                        collectDir(child, depth + 1)
+                    }
+                } else if (child.isFile && child.length() > 8_192L) {
+                    val ext = child.extension.lowercase()
+                    if (ext in audioExts && child.lastModified() >= recentCutoffMs) {
+                        val path = child.absolutePath
+                        if (seenPaths.add(path)) {
+                            candidates.add(child)
+                        }
+                    }
+                }
+            }
+        }
+
+        roots.forEach { root -> runCatching { collectDir(root, 0) } }
+
+        val pathsToScan = candidates
+            .sortedByDescending { it.lastModified() }
+            .take(60)
+            .map { it.absolutePath }
+            .toTypedArray()
+
+        if (pathsToScan.isEmpty()) return@withContext
+
+        withTimeoutOrNull(2500L) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                val remaining = AtomicInteger(pathsToScan.size)
+                runCatching {
+                    MediaScannerConnection.scanFile(
+                        context,
+                        pathsToScan,
+                        null
+                    ) { _, _ ->
+                        if (remaining.decrementAndGet() <= 0 && cont.isActive) {
+                            cont.resume(Unit)
+                        }
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
         }
     }
 

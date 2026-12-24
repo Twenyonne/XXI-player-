@@ -137,6 +137,7 @@ import com.example.ui.components.ArtworkSize
 import com.example.ui.components.EditTrackModal
 import com.example.ui.components.EqualizerModal
 import com.example.ui.components.LibraryControlsDrawer
+import com.example.ui.components.LiquidPullToRefreshBox
 import com.example.ui.components.LyricsModal
 import com.example.ui.components.MobileMiniPlayer
 import com.example.ui.components.PlayerStage
@@ -237,6 +238,7 @@ fun ToMusicApp(
     onConsumeExternalAudio: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pullRefreshState by viewModel.pullRefreshState.collectAsStateWithLifecycle()
     val colors = LocalAppColors.current
     val s = LocalStrings.current
     val haptics = LocalAppHaptics.current
@@ -854,14 +856,20 @@ fun ToMusicApp(
                                         onSortChange = viewModel::setSortMode,
                                         onOpenSettings = viewModel::openSettingsModal
                                     )
-                                    HorizontalPager(
-                                        state = contentPagerState,
-                                        beyondViewportPageCount = 1,
-                                        userScrollEnabled = !state.isSelectionMode,
+                                    LiquidPullToRefreshBox(
+                                        refreshState = pullRefreshState,
+                                        enabled = !state.isSelectionMode,
+                                        onRefresh = viewModel::pullToRefreshLibrary,
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxWidth()
-                                    ) { page ->
+                                    ) {
+                                        HorizontalPager(
+                                            state = contentPagerState,
+                                            beyondViewportPageCount = 1,
+                                            userScrollEnabled = !state.isSelectionMode,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) { page ->
                                         val tab = libraryTabs[page]
                                         val pageOffset = ((contentPagerState.currentPage - page) + contentPagerState.currentPageOffsetFraction)
                                             .coerceIn(-1f, 1f)
@@ -917,6 +925,7 @@ fun ToMusicApp(
                                             onLoadStarterTracks = viewModel::loadStarterTracks,
                                             modifier = pageModifier
                                         )
+                                    }
                                     }
                                 }
 
@@ -1017,14 +1026,20 @@ fun ToMusicApp(
                                     onSortChange = viewModel::setSortMode,
                                     onOpenSettings = viewModel::openSettingsModal
                                 )
-                                HorizontalPager(
-                                    state = contentPagerState,
-                                    beyondViewportPageCount = 1,
-                                    userScrollEnabled = !state.isSelectionMode,
+                                LiquidPullToRefreshBox(
+                                    refreshState = pullRefreshState,
+                                    enabled = !state.isSelectionMode,
+                                    onRefresh = viewModel::pullToRefreshLibrary,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
-                                ) { page ->
+                                ) {
+                                    HorizontalPager(
+                                        state = contentPagerState,
+                                        beyondViewportPageCount = 1,
+                                        userScrollEnabled = !state.isSelectionMode,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { page ->
                                     val tab = libraryTabs[page]
                                     val pageOffset = ((contentPagerState.currentPage - page) + contentPagerState.currentPageOffsetFraction)
                                         .coerceIn(-1f, 1f)
@@ -1081,6 +1096,7 @@ fun ToMusicApp(
                                         modifier = pageModifier
                                             .then(if (state.isSelectionMode) Modifier.navigationBarsPadding() else Modifier)
                                     )
+                                }
                                 }
                             }
 
