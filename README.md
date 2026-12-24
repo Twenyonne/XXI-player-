@@ -14,8 +14,7 @@ A native Android music player built with Kotlin & Jetpack Compose — glassy dar
 <br/>
 
 <img src="docs/screenshots/now-playing.jpg" width="230" alt="Now playing"/>&nbsp;
-<img src="docs/screenshots/lyrics.jpg" width="230" alt="Synced lyrics"/>&nbsp;
-<img src="docs/screenshots/visualizer.jpg" width="230" alt="Live visualizer"/>
+<img src="docs/screenshots/lyrics.jpg" width="230" alt="Synced lyrics"/>
 
 </div>
 
